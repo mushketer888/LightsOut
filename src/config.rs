@@ -111,7 +111,7 @@ action = "{action}"
 autostart = {autostart}
 
 # Interface language: "auto" follows Windows; otherwise a language code
-# such as "en" or "ru". Unknown codes fall back to English.
+# such as "en", "ru", "es", "fr", "ar", "zh". Unknown codes fall back to English.
 language = {language}
 
 # Guards: LightsOut does nothing while any enabled guard says "busy",

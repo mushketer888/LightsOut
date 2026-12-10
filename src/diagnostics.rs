@@ -218,8 +218,8 @@ mod tests {
     use crate::core::Block;
 
     #[test]
-    fn snapshot_explains_all_guards_modes_and_timers_in_both_languages() {
-        for language in ["en", "ru"] {
+    fn snapshot_explains_all_guards_modes_and_timers_in_every_language() {
+        for language in crate::i18n::LANGUAGES.iter().map(|l| l.code) {
             let tr = Translator::new(language);
             let cfg = Config {
                 action: Action::Log,

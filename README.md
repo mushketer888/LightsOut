@@ -56,7 +56,7 @@ LightsOut adds the missing context. It watches your keyboard and mouse **and** w
 | ⚙️ **Settings window** | A clean window for every option. No file editing needed. |
 | 🔥 **Hot-reload** | Edit the config by hand if you like; changes apply within a second. |
 | ⏯️ **Pause and snooze** | One click in the tray. The icon shows a pause badge. |
-| 🌍 **English and Russian** | Follows your Windows language, switchable on the fly. Adding a language is one file. |
+| 🌍 **Six languages** | English, русский, español, français, العربية, 中文. Follows your Windows language, switchable on the fly. Adding a language is one file. |
 | 🪶 **Tiny and quiet** | A single ~1.6 MB exe, no runtime to install, no admin rights, nothing running as a service. |
 | 📜 **Readable logs** | Every decision is logged, and logs older than 14 days clean themselves up. |
 | 🔒 **Private by design** | No telemetry or account. Opening About contacts GitHub to check public release/tag versions; no background update polling. |
@@ -121,7 +121,7 @@ Everything is in **Settings...**, or in `%APPDATA%\LightsOut\config\config.toml`
 | `poll_seconds` | `15` | How often to check, range 1-4294967 seconds (every second during the countdown). |
 | `action` | `"shutdown"` | `shutdown`, `hibernate`, `sleep`, or `log` (trial). |
 | `autostart` | `true` | Start with Windows. |
-| `language` | `"auto"` | `auto` follows Windows, or `en`, `ru`. |
+| `language` | `"auto"` | `auto` follows Windows, or `en`, `ru`, `es`, `fr`, `ar`, `zh`. |
 | `[guards]` | see above | `cpu_above_percent`, `audio_playing`, `fullscreen`, `processes`. |
 
 A broken config never breaks the app: it is ignored, the previous settings stay, and the log tells you why.
@@ -199,7 +199,7 @@ LightsOut добавляет недостающий контекст. Он сл�
 | ⚙️ **Окно настроек** | Удобное окно для каждой опции. Править файл не нужно. |
 | 🔥 **Горячая перезагрузка** | Можно править конфиг руками, изменения применяются за секунду. |
 | ⏯️ **Пауза и отложить** | Один клик в трее. На значке появляется метка паузы. |
-| 🌍 **Русский и английский** | Язык берётся из Windows, переключается на лету. Новый язык добавляется одним файлом. |
+| 🌍 **Шесть языков** | English, русский, español, français, العربية, 中文. Язык берётся из Windows, переключается на лету. Новый язык добавляется одним файлом. |
 | 🪶 **Лёгкий и тихий** | Один exe около 1,6 МБ, ставить рантайм не нужно, права администратора не нужны, служб нет. |
 | 📜 **Читаемые логи** | Каждое решение записывается, логи старше 14 дней чистятся сами. |
 | 🔒 **Приватность из коробки** | Нет телеметрии и аккаунта. Открытие «О программе» обращается к GitHub за публичными версиями релизов/тегов; фонового опроса обновлений нет. |
@@ -264,7 +264,7 @@ LightsOut ничего не делает, пока **любой** включён
 | `poll_seconds` | `15` | Как часто проверять, диапазон 1-4294967 секунд (во время отсчёта каждую секунду). |
 | `action` | `"shutdown"` | `shutdown`, `hibernate`, `sleep` или `log` (пробный режим). |
 | `autostart` | `true` | Запускать вместе с Windows. |
-| `language` | `"auto"` | `auto` берёт язык Windows, либо `en`, `ru`. |
+| `language` | `"auto"` | `auto` берёт язык Windows, либо `en`, `ru`, `es`, `fr`, `ar`, `zh`. |
 | `[guards]` | см. выше | `cpu_above_percent`, `audio_playing`, `fullscreen`, `processes`. |
 
 Битый конфиг не ломает программу: он игнорируется, прежние настройки остаются, а причину покажет лог.

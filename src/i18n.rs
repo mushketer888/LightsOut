@@ -26,6 +26,26 @@ pub const LANGUAGES: &[Language] = &[
         name: "Русский",
         source: include_str!("../locales/ru.toml"),
     },
+    Language {
+        code: "es",
+        name: "Español",
+        source: include_str!("../locales/es.toml"),
+    },
+    Language {
+        code: "fr",
+        name: "Français",
+        source: include_str!("../locales/fr.toml"),
+    },
+    Language {
+        code: "ar",
+        name: "العربية",
+        source: include_str!("../locales/ar.toml"),
+    },
+    Language {
+        code: "zh",
+        name: "中文",
+        source: include_str!("../locales/zh.toml"),
+    },
 ];
 
 /// Used when the system language is not supported or a key is missing.
