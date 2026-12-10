@@ -62,11 +62,7 @@
   <h2 data-i18n="section_guards"></h2>
   <div class="row"><label for="cpu_above_percent"><span data-i18n="cpu"></span><small data-i18n="cpu_hint"></small></label><input type="number" id="cpu_above_percent" min="0" max="100"></div>
   <div class="row"><label for="audio_playing" data-i18n="audio"></label><input type="checkbox" id="audio_playing"></div>
-  <!-- @todo: re-enable the fullscreen guard option once its detection
-       stops false-positiving on maximized windows with an auto-hidden
-       taskbar. The config key still works (fullscreen = true in the file).
   <div class="row"><label for="fullscreen" data-i18n="fullscreen"></label><input type="checkbox" id="fullscreen"></div>
-  -->
   <div style="padding-top:2px">
     <label for="processes"><span data-i18n="processes"></span><small data-i18n="processes_hint"></small></label>
     <textarea id="processes" spellcheck="false"></textarea>
@@ -83,16 +79,22 @@
   const cfg = window.__CONFIG__;
   const t = window.__I18N__ || {};
   const langs = window.__LANGS__ || [];
-  const lang = window.__LANGCODE__ || "en";
-  document.documentElement.lang = lang;
-  document.documentElement.dir = ["ar"].includes(lang) ? "rtl" : "ltr";
   const num = ["idle_minutes", "warning_seconds", "poll_seconds"];
   const bool = ["autostart"];
   const gnum = ["cpu_above_percent"];
   const gbool = ["audio_playing", "fullscreen"];
 
-  // Strings come from locales/*.toml via Rust, so the page needs no translations of its own.
-  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t[el.dataset.i18n] || el.dataset.i18n; });
+  // Strings come from locales/*.toml via Rust; __applyI18n re-applies them
+  // live after a language change so the open page switches without a reopen.
+  const renderI18n = (lang) => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = ["ar"].includes(lang) ? "rtl" : "ltr";
+    document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t[el.dataset.i18n] || el.dataset.i18n; });
+    const auto = document.querySelector('#language option[value="auto"]');
+    if (auto) auto.textContent = t.language_auto || "auto";
+  };
+  window.__applyI18n = (strings, lang) => { Object.assign(t, strings || {}); renderI18n(lang || "en"); };
+  renderI18n(window.__LANGCODE__ || "en");
 
   const sel = $("language");
   [["auto", t.language_auto || "auto"]].concat(langs.map((l) => [l.code, l.name])).forEach(([value, label]) => {

@@ -2,11 +2,16 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const script = fs.readFileSync(`${__dirname}/settings.html`, "utf8").match(/<script>([\s\S]*?)<\/script>/)[1];
+const pageHtml = fs.readFileSync(`${__dirname}/settings.html`, "utf8");
+const script = pageHtml.match(/<script>([\s\S]*?)<\/script>/)[1];
+// A real DOM returns null for unknown ids; faking them hides null-deref bugs
+// (commented-out markup does not count: browsers do not see those ids).
+const realIds = new Set([...pageHtml.replace(/<!--[\s\S]*?-->/g, "").matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
 
 function page(language, langcode) {
   const elements = new Map();
   function element(id) {
+    if (!realIds.has(id)) return null;
     if (!elements.has(id)) {
       let value = "";
       const el = { checked: false, disabled: false, required: false, children: [],
@@ -28,7 +33,7 @@ function page(language, langcode) {
     __I18N__: { number_required: "number required" },
     __LANGCODE__: langcode || "en",
     ipc: { postMessage: (msg) => sent.push(JSON.parse(msg)) } };
-  const document = { getElementById: element, querySelectorAll: () => [], createElement: () => ({}), documentElement: {} };
+  const document = { getElementById: element, querySelectorAll: () => [], querySelector: () => null, createElement: () => ({}), documentElement: {} };
   vm.runInNewContext(script, { window, document }, { timeout: 1000 });
   return { element, window, document, sent, save: () => element("save").onclick() };
 }
@@ -70,4 +75,12 @@ assert.equal(page("auto", "ar").document.documentElement.lang, "ar");
 for (const code of ["en", "ru", "es", "fr", "zh"]) {
   assert.equal(page("auto", code).document.documentElement.dir, "ltr");
 }
+// A language change pushed from Rust re-renders labels and flips direction.
+const live = page("auto", "en");
+live.window.__applyI18n({ number_required: "número requerido", language_auto: "Automático (sistema)" }, "es");
+assert.equal(live.document.documentElement.lang, "es");
+assert.equal(live.document.documentElement.dir, "ltr");
+assert.equal(live.window.__I18N__.number_required, "número requerido");
+live.window.__applyI18n({}, "ar");
+assert.equal(live.document.documentElement.dir, "rtl");
 console.log("Settings actual-script regression checks passed.");

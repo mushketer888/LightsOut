@@ -147,6 +147,17 @@ impl SettingsWindow {
             .webview
             .evaluate_script(&format!("showResult({ok}, {text})"));
     }
+
+    /// Re-applies translated strings to the open page after a language change.
+    fn refresh_i18n(&self, tr: &Translator) {
+        let strings =
+            serde_json::to_string(&tr.section("settings")).unwrap_or_else(|_| String::from("{}"));
+        let _ = self.webview.evaluate_script(&format!(
+            "window.__applyI18n && window.__applyI18n({strings}, {:?})",
+            tr.code()
+        ));
+        self.window.set_title(&tr.t("settings.window_title"));
+    }
 }
 
 /// Validates and atomically writes the config (with its comments).
@@ -449,7 +460,7 @@ fn spawn_worker(
                         Ok(event) => {
                             repair_snapshot = None;
                             publish(event);
-                            tracing::info!(revision, saved = request.is_some(), "config applied");
+                            tracing::info!(revision, saved = request.is_some(), language = %cfg.language, "config applied");
                         }
                         Err(e) => {
                             tracing::warn!("config not applied: {e:#}");
@@ -831,6 +842,7 @@ pub fn run(opts: Options) -> Result<()> {
                         let _ = w
                             .webview
                             .evaluate_script(&format!("window.__REVISION__ = {revision};"));
+                        w.refresh_i18n(&tr);
                         w.report(true, &tr.t("settings.saved"));
                     }
                 }
