@@ -71,6 +71,8 @@ enum UserEvent {
     UpdateKnown(bool),
     /// Raw JSON message from the settings page.
     Settings(String),
+    /// The settings page finished loading; the hidden window may be shown.
+    SettingsReady,
 }
 
 /// What the polling thread tells the tray.
@@ -89,6 +91,8 @@ struct SettingsWindow {
     window: Window,
     _context: WebContext,
     pending: Option<u64>,
+    /// The page has loaded; the window may be revealed without showing a blank frame.
+    ready: bool,
 }
 
 impl SettingsWindow {
@@ -111,6 +115,10 @@ impl SettingsWindow {
         let window = WindowBuilder::new()
             .with_title(tr.t("settings.window_title"))
             .with_inner_size(LogicalSize::new(480.0, height))
+            // Stays hidden until the page has loaded: WebView2 environment
+            // creation blocks for the whole open, and a visible window would
+            // show a blank frame for that long.
+            .with_visible(false)
             .build(target)
             .context("settings window")?;
         let mut context = WebContext::new(Some(data_dir));
@@ -125,11 +133,15 @@ impl SettingsWindow {
             serde_json::to_string(&languages)?,
             tr.code(),
         );
+        let page_proxy = proxy.clone();
         let webview = WebViewBuilder::new_with_web_context(&mut context)
             .with_html(include_str!("../ui/settings.html"))
             .with_initialization_script(init)
             .with_ipc_handler(move |req| {
                 let _ = proxy.send_event(UserEvent::Settings(req.into_body()));
+            })
+            .with_on_page_load_handler(move |_event, _url| {
+                let _ = page_proxy.send_event(UserEvent::SettingsReady);
             })
             .build(&window)
             .context("WebView2 is not available")?;
@@ -138,7 +150,25 @@ impl SettingsWindow {
             window,
             _context: context,
             pending: None,
+            ready: false,
         })
+    }
+
+    /// Reveals the window once its page is loaded (never a blank frame).
+    fn reveal(&mut self) {
+        self.ready = true;
+        self.window.set_visible(true);
+        self.window.set_focus();
+    }
+
+    /// Applies a config that changed underneath the open dialog (config file
+    /// edit while Settings is up): values, revision and strings.
+    fn push_config(&self, cfg: &Config, revision: u64, tr: &Translator) {
+        let json = serde_json::to_string(cfg).unwrap_or_else(|_| "{}".into());
+        let _ = self
+            .webview
+            .evaluate_script(&format!("window.__applyConfig({json}, {revision});"));
+        self.refresh_i18n(tr);
     }
 
     fn report(&self, ok: bool, text: &str) {
@@ -815,11 +845,21 @@ pub fn run(opts: Options) -> Result<()> {
                     _ => {}
                 }
             }
+            UserEvent::SettingsReady => {
+                if let Some(w) = &mut settings_win {
+                    w.reveal();
+                }
+            }
             UserEvent::Applied {
                 config,
                 revision: applied_revision,
                 request,
             } => {
+                let own = request.is_some()
+                    && settings_win.as_ref().is_some_and(|w| w.pending == request);
+                // A revision bump nobody acknowledged = the file changed under
+                // us; the open page is stale and its revision is dead.
+                let external = applied_revision > revision && !own;
                 last_cfg = config;
                 revision = applied_revision;
                 tr = Translator::for_setting(&last_cfg.language, &locale);
@@ -837,13 +877,15 @@ pub fn run(opts: Options) -> Result<()> {
                 about.set_text(about_menu_text(&tr, update_known));
                 quit.set_text(tr.t("menu.quit"));
                 if let Some(w) = &mut settings_win {
-                    if request.is_some() && request == w.pending {
+                    if own {
                         w.pending = None;
                         let _ = w
                             .webview
                             .evaluate_script(&format!("window.__REVISION__ = {revision};"));
                         w.refresh_i18n(&tr);
                         w.report(true, &tr.t("settings.saved"));
+                    } else if external {
+                        w.push_config(&last_cfg, revision, &tr);
                     }
                 }
             }
@@ -904,8 +946,12 @@ pub fn run(opts: Options) -> Result<()> {
                         }
                     });
                 } else if m.id == *settings.id() {
-                    if let Some(w) = &settings_win {
-                        w.window.set_focus();
+                    if let Some(w) = &mut settings_win {
+                        // Loaded: focus. Still loading on first open: wait for
+                        // SettingsReady instead of flashing a blank frame.
+                        if w.ready {
+                            w.reveal();
+                        }
                     } else {
                         match SettingsWindow::open(
                             target,

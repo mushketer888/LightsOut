@@ -101,24 +101,33 @@
     const o = document.createElement("option");
     o.value = value; o.textContent = label; sel.appendChild(o);
   });
-  const rawLanguage = cfg.language.toLowerCase();
-  const languageChoice = rawLanguage === "auto" ? "auto" : rawLanguage.split(/[-_]/)[0];
-  if (!["auto", ...langs.map((l) => l.code)].includes(languageChoice)) {
-    const o = document.createElement("option");
-    o.value = cfg.language; o.textContent = cfg.language; sel.appendChild(o);
-    sel.value = cfg.language;
-  } else {
-    sel.value = languageChoice;
-  }
-  const initialLanguageChoice = sel.value;
-
-  num.forEach((k) => $(k).value = cfg[k]);
-  bool.forEach((k) => $(k).checked = cfg[k]);
-  $("action").value = cfg.action;
-  gnum.forEach((k) => $(k).value = cfg.guards[k]);
-  gbool.forEach((k) => $(k).checked = cfg.guards[k]);
+  // Values come from Rust: once at load, and again through __applyConfig when
+  // the config file changes while the dialog is open.
+  let initialLanguageChoice = "auto";
+  window.__applyConfig = (next, revision) => {
+    Object.assign(cfg, next);
+    window.__REVISION__ = revision;
+    num.forEach((k) => $(k).value = cfg[k]);
+    bool.forEach((k) => $(k).checked = cfg[k]);
+    $("action").value = cfg.action;
+    gnum.forEach((k) => $(k).value = cfg.guards[k]);
+    gbool.forEach((k) => $(k).checked = cfg.guards[k]);
+    $("processes").value = cfg.guards.processes.join("\n");
+    const raw = cfg.language.toLowerCase();
+    const choice = raw === "auto" ? "auto" : raw.split(/[-_]/)[0];
+    if (["auto", ...langs.map((l) => l.code)].includes(choice)) {
+      sel.value = choice;
+    } else if ([...sel.children].some((o) => o.value === cfg.language)) {
+      sel.value = cfg.language;
+    } else {
+      const o = document.createElement("option");
+      o.value = cfg.language; o.textContent = cfg.language; sel.appendChild(o);
+      sel.value = cfg.language;
+    }
+    initialLanguageChoice = sel.value;
+  };
   [...num, ...gnum].forEach((k) => $(k).required = true);
-  $("processes").value = cfg.guards.processes.join("\n");
+  window.__applyConfig(window.__CONFIG__, window.__REVISION__);
 
   function say(text, cls) { const m = $("msg"); m.textContent = text; m.className = cls || ""; }
 

@@ -83,4 +83,16 @@ assert.equal(live.document.documentElement.dir, "ltr");
 assert.equal(live.window.__I18N__.number_required, "número requerido");
 live.window.__applyI18n({}, "ar");
 assert.equal(live.document.documentElement.dir, "rtl");
+// An externally changed config file is pushed into the open page by Rust.
+const pushed = page("auto");
+pushed.window.__applyConfig({ idle_minutes: 30, language: "fr",
+  guards: { cpu_above_percent: 5, audio_playing: true, fullscreen: false, processes: ["game.exe"] } }, 8);
+assert.equal(pushed.element("idle_minutes").value, "30");
+assert.equal(pushed.element("fullscreen").checked, false);
+assert.equal(pushed.element("processes").value, "game.exe");
+assert.equal(pushed.window.__REVISION__, 8);
+pushed.save();
+assert.equal(pushed.sent[0].config.idle_minutes, 30);
+assert.equal(pushed.sent[0].config.language, "fr");
+assert.equal(pushed.sent[0].revision, 8);
 console.log("Settings actual-script regression checks passed.");
