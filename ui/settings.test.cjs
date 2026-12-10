@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const script = fs.readFileSync(`${__dirname}/settings.html`, "utf8").match(/<script>([\s\S]*?)<\/script>/)[1];
 
-function page(language) {
+function page(language, langcode) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) {
@@ -24,12 +24,13 @@ function page(language) {
   const window = { __CONFIG__: { idle_minutes: 120, warning_seconds: 60, poll_seconds: 15,
     action: "sleep", autostart: true, language,
     guards: { cpu_above_percent: 20, audio_playing: false, fullscreen: true, processes: [] } },
-    __REVISION__: 7, __LANGS__: [{ code: "en", name: "English" }, { code: "ru", name: "Russian" }],
+    __REVISION__: 7, __LANGS__: [{ code: "en", name: "English" }, { code: "ru", name: "Russian" }, { code: "ar", name: "العربية" }],
     __I18N__: { number_required: "number required" },
+    __LANGCODE__: langcode || "en",
     ipc: { postMessage: (msg) => sent.push(JSON.parse(msg)) } };
-  const document = { getElementById: element, querySelectorAll: () => [], createElement: () => ({}) };
+  const document = { getElementById: element, querySelectorAll: () => [], createElement: () => ({}), documentElement: {} };
   vm.runInNewContext(script, { window, document }, { timeout: 1000 });
-  return { element, window, sent, save: () => element("save").onclick() };
+  return { element, window, document, sent, save: () => element("save").onclick() };
 }
 
 for (const alias of ["RU", "ru-RU", "ru_RU", "AUTO", "en-US", "unknown"]) {
@@ -62,5 +63,11 @@ for (const key of ["warning_seconds", "cpu_above_percent"]) {
   assert.equal(p.element("save").disabled, true);
   p.window.showResult(true, "applied");
   assert.equal(p.element("save").disabled, false);
+}
+// RTL: the page mirrors for Arabic and keeps LTR for everything else.
+assert.equal(page("auto", "ar").document.documentElement.dir, "rtl");
+assert.equal(page("auto", "ar").document.documentElement.lang, "ar");
+for (const code of ["en", "ru", "es", "fr", "zh"]) {
+  assert.equal(page("auto", code).document.documentElement.dir, "ltr");
 }
 console.log("Settings actual-script regression checks passed.");

@@ -83,6 +83,9 @@
   const cfg = window.__CONFIG__;
   const t = window.__I18N__ || {};
   const langs = window.__LANGS__ || [];
+  const lang = window.__LANGCODE__ || "en";
+  document.documentElement.lang = lang;
+  document.documentElement.dir = ["ar"].includes(lang) ? "rtl" : "ltr";
   const num = ["idle_minutes", "warning_seconds", "poll_seconds"];
   const bool = ["autostart"];
   const gnum = ["cpu_above_percent"];

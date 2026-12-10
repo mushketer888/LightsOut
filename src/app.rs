@@ -119,10 +119,11 @@ impl SettingsWindow {
             .map(|l| serde_json::json!({ "code": l.code, "name": l.name }))
             .collect();
         let init = format!(
-            "window.__CONFIG__ = {}; window.__I18N__ = {}; window.__LANGS__ = {}; window.__REVISION__ = {revision};",
+            "window.__CONFIG__ = {}; window.__I18N__ = {}; window.__LANGS__ = {}; window.__REVISION__ = {revision}; window.__LANGCODE__ = \"{}\";",
             serde_json::to_string(cfg)?,
             serde_json::to_string(&tr.section("settings"))?,
             serde_json::to_string(&languages)?,
+            tr.code(),
         );
         let webview = WebViewBuilder::new_with_web_context(&mut context)
             .with_html(include_str!("../ui/settings.html"))
