@@ -26,10 +26,9 @@ impl Default for GuardsConfig {
             // The app's own toast sound trips this guard (self-cancel loop),
             // so it is off by default; opt in via config if wanted.
             audio_playing: false,
-            // Off by default: a maximized window with an auto-hidden taskbar
-            // reads as fullscreen and holds the shutdown for no reason.
-            // @todo: smarter detection (work-area + window styles), then
-            // flip the default back to true.
+            // Off by default, a conservative choice. Detection only counts
+            // borderless windows covering the whole monitor, so a maximized
+            // window (auto-hidden taskbar included) never blocks.
             fullscreen: false,
             processes: Vec::new(),
         }
@@ -125,9 +124,8 @@ cpu_above_percent = {cpu}
 audio_playing = {audio}
 
 # Busy while a fullscreen window (game, video player) is in front.
-# Off by default: a maximized window with an auto-hidden taskbar reads as
-# fullscreen and holds the shutdown for no reason.
-# @todo: smarter detection, then flip the default back to true.
+# Off by default, a conservative choice; maximized windows never count,
+# only borderless windows covering the whole monitor do.
 fullscreen = {fullscreen}
 
 # Busy while any of these programs is running. Exact exe file names,

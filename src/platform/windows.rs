@@ -40,10 +40,11 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW, GetForegroundWindow,
-    GetMessageW, GetWindowRect, MessageBoxW, PostQuitMessage, RegisterClassW, TranslateMessage,
-    CW_USEDEFAULT, HCURSOR, HICON, IDYES, MB_DEFBUTTON2, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK,
-    MB_SETFOREGROUND, MB_YESNO, MSG, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ENDSESSION,
-    WM_QUERYENDSESSION, WNDCLASSW, WNDCLASS_STYLES,
+    GetMessageW, GetWindowLongPtrW, GetWindowRect, MessageBoxW, PostQuitMessage, RegisterClassW,
+    TranslateMessage, CW_USEDEFAULT, GWL_STYLE, HCURSOR, HICON, IDYES, MB_DEFBUTTON2,
+    MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_YESNO, MSG, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_ENDSESSION, WM_QUERYENDSESSION, WNDCLASSW, WNDCLASS_STYLES, WS_CAPTION,
+    WS_THICKFRAME,
 };
 
 use crate::config::GuardsConfig;
@@ -349,10 +350,22 @@ fn audio_is_playing() -> Result<bool> {
     Ok(peak()? > 0.001)
 }
 
+/// A real fullscreen window is borderless — no caption, no resize border —
+/// and covers the whole monitor. A maximized window covers the whole monitor
+/// too when the taskbar auto-hides, but it keeps those styles, so the styles
+/// tell the two apart. Exposed for `tests/fullscreen_native.rs`, which drives
+/// real Win32 windows.
+pub fn fullscreen_by_style_and_rect(rect: &RECT, monitor: &RECT, style: isize) -> bool {
+    if style & ((WS_CAPTION.0 | WS_THICKFRAME.0) as isize) != 0 {
+        return false;
+    }
+    rect.left <= monitor.left
+        && rect.top <= monitor.top
+        && rect.right >= monitor.right
+        && rect.bottom >= monitor.bottom
+}
+
 fn foreground_is_fullscreen() -> Result<bool> {
-    // @todo: a maximized window with an auto-hidden taskbar covers the whole
-    // monitor and false-positives here. Compare against the work area and
-    // check window styles (no caption + no resize borders) before trusting it.
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.0.is_null() {
@@ -365,6 +378,10 @@ fn foreground_is_fullscreen() -> Result<bool> {
         if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
             return Ok(false);
         }
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        if style == 0 {
+            return Err(windows::core::Error::from_thread().into());
+        }
         let mut rect = RECT::default();
         GetWindowRect(hwnd, &mut rect)?;
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -375,11 +392,7 @@ fn foreground_is_fullscreen() -> Result<bool> {
         if !GetMonitorInfoW(monitor, &mut mi).as_bool() {
             return Err(windows::core::Error::from_thread().into());
         }
-        let m = mi.rcMonitor;
-        Ok(rect.left <= m.left
-            && rect.top <= m.top
-            && rect.right >= m.right
-            && rect.bottom >= m.bottom)
+        Ok(fullscreen_by_style_and_rect(&rect, &mi.rcMonitor, style))
     }
 }
 
@@ -605,6 +618,7 @@ mod tests {
     //! Nothing here ever shuts the machine down: `WinShutdowner` is never constructed.
 
     use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{WS_MAXIMIZE, WS_POPUP, WS_VISIBLE};
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
@@ -659,6 +673,53 @@ mod tests {
             dwHighDateTime: 0x0000_0001,
         };
         assert_eq!(filetime_u64(ft), 0x0000_0001_0000_0002);
+    }
+
+    #[test]
+    fn maximized_window_covering_monitor_is_not_fullscreen() {
+        let monitor = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        // WS_VISIBLE | WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZE: a maximized
+        // window keeps caption and resize borders even over the whole screen.
+        let style = (WS_VISIBLE.0 | WS_CAPTION.0 | WS_THICKFRAME.0 | WS_MAXIMIZE.0) as isize;
+        assert!(!fullscreen_by_style_and_rect(&monitor, &monitor, style));
+    }
+
+    #[test]
+    fn borderless_popup_covering_monitor_is_fullscreen() {
+        let monitor = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        let style = (WS_VISIBLE.0 | WS_POPUP.0) as isize;
+        assert!(fullscreen_by_style_and_rect(&monitor, &monitor, style));
+    }
+
+    #[test]
+    fn small_borderless_window_is_not_fullscreen() {
+        let monitor = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        let rect = RECT {
+            left: 10,
+            top: 10,
+            right: 800,
+            bottom: 600,
+        };
+        assert!(!fullscreen_by_style_and_rect(
+            &rect,
+            &monitor,
+            WS_POPUP.0 as isize
+        ));
     }
 
     #[test]

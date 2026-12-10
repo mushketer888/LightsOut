@@ -108,7 +108,7 @@ LightsOut does nothing while **any** enabled guard says "busy". If one turns bus
 | 🔥 **CPU** | Total CPU load is above the given percent (builds, renders). | 20 % |
 | 🧩 **Programs** | Any program from your list is running, e.g. `steam.exe`. | empty |
 
-Audio and Fullscreen are off by default: a notification sound or a maximized window with an auto-hidden taskbar can read as "busy" and hold the shutdown for no reason. Turn them on in Settings if that is not your case.
+Audio and Fullscreen are off by default as a conservative choice: a notification sound can read as "busy" and hold the shutdown for no reason. A maximized window never counts as fullscreen — only a borderless window covering the whole monitor does. Turn them on in Settings if that is not your case.
 
 ## ⚙️ Settings
 
@@ -251,7 +251,7 @@ LightsOut ничего не делает, пока **любой** включён
 | 🔥 **CPU** | Общая загрузка процессора выше заданного процента (сборки, рендер). | 20 % |
 | 🧩 **Программы** | Запущена любая программа из вашего списка, например `steam.exe`. | пусто |
 
-«Звук» и «Полный экран» по умолчанию выключены: звук уведомления или развёрнутое окно с автоскрытием панели задач выглядит как «занято» и без причины держит выключение. Включите их в Настройках, если вам это нужно.
+«Звук» и «Полный экран» по умолчанию выключены — консервативный выбор: звук уведомления может выглядеть как «занято» и без причины держать выключение. Развёрнутое окно не считается полноэкранным — засчитывается только окно без рамок, покрывающее весь монитор. Включите их в Настройках, если вам это нужно.
 
 ## ⚙️ Настройки
 

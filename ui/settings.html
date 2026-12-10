@@ -89,8 +89,7 @@
   const num = ["idle_minutes", "warning_seconds", "poll_seconds"];
   const bool = ["autostart"];
   const gnum = ["cpu_above_percent"];
-  // Hidden guard fields are preserved from the opening snapshot below.
-  const gbool = ["audio_playing"];
+  const gbool = ["audio_playing", "fullscreen"];
 
   // Strings come from locales/*.toml via Rust, so the page needs no translations of its own.
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t[el.dataset.i18n] || el.dataset.i18n; });
