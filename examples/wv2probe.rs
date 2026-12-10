@@ -54,35 +54,33 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => *control_flow = ControlFlow::Exit,
-            Event::MainEventsCleared => {
-                if !done.load(std::sync::atomic::Ordering::SeqCst) {
-                    let now = Instant::now();
-                    if now >= next_c.get() {
-                        next_c.set(now + Duration::from_millis(50));
-                        let done_c = done_c.clone();
-                        let built = built;
-                        let _ = (*webview_c).evaluate_script_with_callback(
-                            "document.readyState",
-                            move |state| {
-                                if state.contains("complete")
-                                    && !done_c.swap(true, std::sync::atomic::Ordering::SeqCst)
-                                {
-                                    println!(
-                                        "readyState=complete: {:?} after build return",
-                                        Instant::now() - built
-                                    );
-                                    // HOLD_MS > 0: keep the webview alive so a
-                                    // parallel tasklist can size the resident cost.
-                                    if let Ok(ms) = std::env::var("HOLD_MS") {
-                                        std::thread::sleep(Duration::from_millis(
-                                            ms.parse().unwrap_or(0),
-                                        ));
-                                    }
-                                    std::process::exit(0);
+            Event::MainEventsCleared if !done.load(std::sync::atomic::Ordering::SeqCst) => {
+                let now = Instant::now();
+                if now >= next_c.get() {
+                    next_c.set(now + Duration::from_millis(50));
+                    let done_c = done_c.clone();
+                    let built = built;
+                    let _ = (*webview_c).evaluate_script_with_callback(
+                        "document.readyState",
+                        move |state| {
+                            if state.contains("complete")
+                                && !done_c.swap(true, std::sync::atomic::Ordering::SeqCst)
+                            {
+                                println!(
+                                    "readyState=complete: {:?} after build return",
+                                    Instant::now() - built
+                                );
+                                // HOLD_MS > 0: keep the webview alive so a
+                                // parallel tasklist can size the resident cost.
+                                if let Ok(ms) = std::env::var("HOLD_MS") {
+                                    std::thread::sleep(Duration::from_millis(
+                                        ms.parse().unwrap_or(0),
+                                    ));
                                 }
-                            },
-                        );
-                    }
+                                std::process::exit(0);
+                            }
+                        },
+                    );
                 }
             }
             _ => {}
