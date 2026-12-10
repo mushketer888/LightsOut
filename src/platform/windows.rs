@@ -449,9 +449,14 @@ impl GuardSnapshot {
     }
 }
 
+/// Trip above the threshold, release only this many points below it, so a
+/// load hovering at the threshold does not toggle the guard every second.
+const CPU_HYSTERESIS: f32 = 5.0;
+
 pub struct WinGuards {
     cfg: GuardsConfig,
     cpu: CpuSampler,
+    cpu_busy: bool,
     snapshot: Option<GuardSnapshot>,
 }
 
@@ -460,6 +465,7 @@ impl WinGuards {
         Self {
             cfg,
             cpu: CpuSampler { prev: None },
+            cpu_busy: false,
             snapshot: None,
         }
     }
@@ -479,13 +485,23 @@ impl Guard for WinGuards {
         // Always sample CPU so the delta spans the last tick, not the whole uptime.
         let cpu = self.cpu.sample();
 
+        if self.cfg.cpu_above_percent <= 0.0 {
+            self.cpu_busy = false;
+        } else if let Some(load) = cpu {
+            if load > self.cfg.cpu_above_percent {
+                self.cpu_busy = true;
+            } else if load <= self.cfg.cpu_above_percent - CPU_HYSTERESIS {
+                self.cpu_busy = false;
+            }
+        }
+
         let snapshot = GuardSnapshot {
             cpu_percent: cpu,
             cpu: if self.cfg.cpu_above_percent <= 0.0 {
                 GuardReading::Disabled
             } else {
                 match cpu {
-                    Some(load) if load > self.cfg.cpu_above_percent => {
+                    Some(load) if self.cpu_busy => {
                         GuardReading::Busy(Block::Cpu(load.round() as u8))
                     }
                     Some(_) => GuardReading::Clear,

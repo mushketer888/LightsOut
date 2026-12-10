@@ -99,6 +99,7 @@ pub struct Machine<I, S, C, G> {
     blocked_by: Option<Block>,
     attempted_input: Option<u32>,
     observation: Option<(IdleSample, Duration)>,
+    last_tick: Option<Duration>,
 }
 
 impl<I: IdleSource, S: Shutdowner, C: Clock, G: Guard> Machine<I, S, C, G> {
@@ -114,6 +115,7 @@ impl<I: IdleSource, S: Shutdowner, C: Clock, G: Guard> Machine<I, S, C, G> {
             blocked_by: None,
             attempted_input: None,
             observation: None,
+            last_tick: None,
         }
     }
 
@@ -194,11 +196,12 @@ impl<I: IdleSource, S: Shutdowner, C: Clock, G: Guard> Machine<I, S, C, G> {
     pub fn tick(&mut self) -> Result<Event> {
         let input = self.idle.sample();
         let now = self.clock.now();
+        let delta = now.saturating_sub(self.last_tick.unwrap_or(now));
+        self.last_tick = Some(now);
         self.observation = Some((input, now));
         let over_threshold =
             input.last_input_id.is_some() && input.idle_for >= self.settings.idle_threshold;
         // Sample every tick: the CPU guard needs deltas between calls.
-        let was_blocked = self.blocked_by.is_some();
         self.blocked_by = self.guard.blocker();
         let allowed = !self.paused && self.blocked_by.is_none();
 
@@ -233,13 +236,17 @@ impl<I: IdleSource, S: Shutdowner, C: Clock, G: Guard> Machine<I, S, C, G> {
                     self.state = State::Active;
                     return Ok(Event::WarningCancelled);
                 }
-                // A guard must also hold a zero-length warning.
+                // A guard must also hold a zero-length warning. Shift
+                // `started` over the blocked gap so the countdown pauses:
+                // restarting it would demand a whole clear window, which a
+                // guard flapping around its threshold may never give — the
+                // warning then outlives the day and no shutdown ever fires.
                 if self.blocked_by.is_some() {
-                    self.state = State::Warning { started: now };
+                    self.state = State::Warning {
+                        started: started.saturating_add(delta),
+                    };
                     return Ok(Event::None);
                 }
-                // Start the full countdown at the first clear sample, not the last busy one.
-                let started = if was_blocked { now } else { started };
                 if now.saturating_sub(started) >= self.settings.warning {
                     self.attempt(input.last_input_id)?;
                     return Ok(Event::ShutdownIssued);
@@ -446,11 +453,20 @@ mod tests {
         assert_eq!(f.shutdowns.get(), 0);
         assert!(matches!(m.state(), State::Warning { .. }));
 
-        // Guard releases: the countdown restarts fresh, then issues.
+        // Guard releases: the countdown resumes with the clear time it had
+        // already banked instead of starting a full window over — a clear
+        // sample at 30s plus 30s more after the block issues at 70s, where a
+        // restart would still be waiting for 60 uninterrupted seconds.
         f.block.set(false);
-        f.now.set(secs(59));
+        f.now.set(secs(30));
         assert_eq!(m.tick().unwrap(), Event::None);
-        f.now.set(secs(120));
+        f.block.set(true);
+        f.now.set(secs(40));
+        assert_eq!(m.tick().unwrap(), Event::None);
+        f.block.set(false);
+        f.now.set(secs(69));
+        assert_eq!(m.tick().unwrap(), Event::None);
+        f.now.set(secs(70));
         assert_eq!(m.tick().unwrap(), Event::ShutdownIssued);
         assert_eq!(f.shutdowns.get(), 1);
     }
@@ -464,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn guard_holds_zero_and_positive_warnings_and_clear_starts_full_countdown() {
+    fn guard_holds_zero_and_positive_warnings_and_clear_resumes_paused_countdown() {
         for warning in [0, 1, 60] {
             let (f, mut m) = setup();
             m.set_settings(Settings {
@@ -485,24 +501,16 @@ mod tests {
                 assert!(matches!(m.state(), State::Warning { .. }));
                 assert_eq!(f.shutdowns.get(), 0);
             }
+            // 100 blocked seconds shifted `started` to 100: the countdown
+            // needs its full warning only from there, not from the unblock.
             f.block.set(false);
-            f.sample_at(1000, 1060, 0);
-            if warning == 0 {
-                assert_eq!(m.tick().unwrap(), Event::ShutdownIssued);
-            } else {
-                assert_eq!(m.tick().unwrap(), Event::None);
-                assert_eq!(
-                    m.state(),
-                    State::Warning {
-                        started: secs(1000)
-                    }
-                );
-                f.sample_at(1000 + warning - 1, 1060 + warning - 1, 0);
+            if warning > 0 {
+                f.sample_at(100 + warning - 1, 160 + warning - 1, 0);
                 assert_eq!(m.tick().unwrap(), Event::None);
                 assert_eq!(f.shutdowns.get(), 0);
-                f.sample_at(1000 + warning, 1060 + warning, 0);
-                assert_eq!(m.tick().unwrap(), Event::ShutdownIssued);
             }
+            f.sample_at(100 + warning, 160 + warning, 0);
+            assert_eq!(m.tick().unwrap(), Event::ShutdownIssued);
             assert_eq!(f.shutdowns.get(), 1);
         }
     }
