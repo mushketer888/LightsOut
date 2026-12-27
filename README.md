@@ -142,7 +142,7 @@ Open **Status...** for the full picture. Readings come from the same checks that
 
 **Does it run as a service?** No. It is a normal app in your session, so it can see your input. A service could not.
 
-**Does it send anything anywhere?** No. It has no network code. 🤐
+**Does it send anything anywhere?** No telemetry. The only network access is opening About, which asks GitHub for the latest release/tag versions. 🤐
 
 **How do I remove it?** Uninstall from Windows Settings. Your config and logs stay behind, so delete `%APPDATA%\LightsOut` and `%LOCALAPPDATA%\LightsOut` if you want them gone.
 
@@ -285,7 +285,7 @@ LightsOut ничего не делает, пока **любой** включён
 
 **Это служба?** Нет. Это обычное приложение в вашей сессии, поэтому оно видит ваш ввод. Служба бы не увидела.
 
-**Он что-нибудь куда-нибудь отправляет?** Нет. В нём нет сетевого кода. 🤐
+**Он что-нибудь куда-нибудь отправляет?** Телеметрии нет. В сеть программа ходит только при открытии «О программе»: спрашивает у GitHub последние версии релизов и тегов. 🤐
 
 **Как удалить?** Через «Параметры → Приложения». Конфиг и логи остаются, удалите `%APPDATA%\LightsOut` и `%LOCALAPPDATA%\LightsOut`, если они не нужны.
 
