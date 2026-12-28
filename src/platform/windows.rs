@@ -311,7 +311,7 @@ impl Shutdowner for WinShutdowner {
             Action::Log => Ok(()),
             Action::Hibernate | Action::Sleep => {
                 let hibernate = action == Action::Hibernate;
-                if unsafe { SetSuspendState(hibernate, false, false) } {
+                if unsafe { SetSuspendState(u8::from(hibernate), 0, 0) } != 0 {
                     Ok(())
                 } else {
                     anyhow::bail!("SetSuspendState не сработал")
@@ -483,7 +483,7 @@ fn running_processes() -> Result<Vec<String>> {
         }
         let _ = CloseHandle(snap);
         if let Err(error) = next {
-            if error.code() != windows::core::HRESULT::from_win32(ERROR_NO_MORE_FILES.0) {
+            if error.code() != ERROR_NO_MORE_FILES.to_hresult() {
                 return Err(error.into());
             }
         }

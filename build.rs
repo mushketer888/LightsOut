@@ -69,7 +69,8 @@ fn tree_images(tree: &usvg::Tree, sizes: &[u32]) -> Vec<(u32, Vec<u8>)> {
 /// Renders icon.svg into `<OUT_DIR>/icon.ico` (the app icon: exe, installer, README).
 fn build_icons(out_dir: &Path) -> PathBuf {
     let svg = std::fs::read(ICON_SVG).expect("assets/icon.svg");
-    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default()).expect("valid SVG");
+    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+        .expect("valid SVG");
     let ico_path = out_dir.join("icon.ico");
     std::fs::write(&ico_path, ico_from(tree_images(&tree, &ICO_SIZES))).expect("write icon.ico");
     ico_path
@@ -139,7 +140,8 @@ fn tray_ico(tree: &usvg::Tree, paused: bool, snoozed: bool) -> Vec<u8> {
 /// Renders tray.svg into `<OUT_DIR>/tray*.ico` (normal, paused, snoozed).
 fn build_tray_icons(out_dir: &Path) {
     let svg = std::fs::read(TRAY_SVG).expect("assets/tray.svg");
-    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default()).expect("valid SVG");
+    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+        .expect("valid SVG");
     for (name, paused, snoozed) in [
         ("tray.ico", false, false),
         ("tray-paused.ico", true, false),
