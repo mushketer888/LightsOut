@@ -38,9 +38,13 @@ jobs:
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" installer\lights-out.iss
 
+      - name: Portable exe
+        shell: pwsh
+        run: Copy-Item target\release\lights-out.exe "dist\LightsOut-Portable-$env:VERSION.exe"
+
       - name: Публикация
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/LightsOut-Setup-*.exe
-            target/release/lights-out.exe
+            dist/LightsOut-Portable-*.exe

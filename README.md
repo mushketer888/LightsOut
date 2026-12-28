@@ -69,7 +69,7 @@ Requires Windows 10 or 11.
 2. Launch LightsOut and choose **Start with Windows** in Settings. The installer does not maintain a separate autostart preference.
 3. Look for the 💡 bulb in the tray (it may hide behind the `^` arrow).
 
-Prefer no installer? The single `lights-out.exe` runs on its own.
+Prefer no installer? The single **`LightsOut-Portable-<version>.exe`** from Releases runs on its own.
 
 > 💡 The settings window uses Microsoft Edge WebView2, which is preinstalled on Windows 11 and on up-to-date Windows 10. Without it, "Settings..." opens the config in Notepad.
 
@@ -212,7 +212,7 @@ LightsOut добавляет недостающий контекст. Он сл�
 2. Запустите LightsOut и выберите автозапуск в Настройках. Установщик не хранит отдельную настройку автозапуска.
 3. Ищите 💡 лампочку в трее (она может прятаться за стрелкой `^`).
 
-Не хотите установщик? Один файл `lights-out.exe` работает сам по себе.
+Не хотите установщик? Один файл **`LightsOut-Portable-<версия>.exe`** из Releases работает сам по себе.
 
 > 💡 Окно настроек использует Microsoft Edge WebView2, он предустановлен в Windows 11 и в актуальной Windows 10. Без него «Настройки...» откроют конфиг в Блокноте.
 
