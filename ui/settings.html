@@ -66,6 +66,7 @@
   <div style="padding-top:2px">
     <label for="processes"><span data-i18n="processes"></span><small data-i18n="processes_hint"></small></label>
     <textarea id="processes" spellcheck="false"></textarea>
+    <select id="process_pick" style="width:100%"></select>
   </div>
 
   <div class="actions">
@@ -92,6 +93,8 @@
     document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t[el.dataset.i18n] || el.dataset.i18n; });
     const auto = document.querySelector('#language option[value="auto"]');
     if (auto) auto.textContent = t.language_auto || "auto";
+    const add = document.querySelector('#process_pick option[value=""]');
+    if (add) add.textContent = t.processes_add || "+";
   };
   window.__applyI18n = (strings, lang) => { Object.assign(t, strings || {}); renderI18n(lang || "en"); };
   renderI18n(window.__LANGCODE__ || "en");
@@ -101,6 +104,18 @@
     const o = document.createElement("option");
     o.value = value; o.textContent = label; sel.appendChild(o);
   });
+  // Picking a running program appends it to the list typed by hand.
+  const pick = $("process_pick");
+  [["", t.processes_add || "+"]].concat((window.__PROCS__ || []).map((n) => [n, n])).forEach(([value, label]) => {
+    const o = document.createElement("option");
+    o.value = value; o.textContent = label; pick.appendChild(o);
+  });
+  pick.onchange = () => {
+    const names = $("processes").value.split("\n").map((s) => s.trim()).filter(Boolean);
+    if (pick.value && !names.some((n) => n.toLowerCase() === pick.value.toLowerCase())) names.push(pick.value);
+    $("processes").value = names.join("\n");
+    pick.value = "";
+  };
   // Values come from Rust: once at load, and again through __applyConfig when
   // the config file changes while the dialog is open.
   let initialLanguageChoice = "auto";

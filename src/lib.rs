@@ -14,3 +14,5 @@ pub mod diagnostics;
 pub mod platform;
 #[cfg(windows)]
 pub mod updates;
+#[cfg(windows)]
+pub mod warning;

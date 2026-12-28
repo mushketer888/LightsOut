@@ -116,7 +116,8 @@ language = {language}
 # Guards: LightsOut does nothing while any enabled guard says "busy",
 # even if you have not touched the keyboard or mouse for hours.
 [guards]
-# Busy while total CPU load is above this percent (builds, renders, downloads).
+# Busy while total CPU load, averaged over 2 minutes, is above this percent
+# (builds, renders).
 # Range 0-100; 0 turns the check off.
 cpu_above_percent = {cpu}
 

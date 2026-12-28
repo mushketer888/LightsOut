@@ -84,9 +84,14 @@ pub enum State {
 pub enum Event {
     None,
     WarningStarted,
+    /// A guard cleared during the warning; the user must be told again.
+    WarningResumed,
     WarningCancelled,
     ShutdownIssued,
 }
+
+/// Minimum notice left after a guard releases a held countdown (capped by the warning).
+const RESUME_GRACE: Duration = Duration::from_secs(30);
 
 pub struct Machine<I, S, C, G> {
     settings: Settings,
@@ -202,6 +207,7 @@ impl<I: IdleSource, S: Shutdowner, C: Clock, G: Guard> Machine<I, S, C, G> {
         let over_threshold =
             input.last_input_id.is_some() && input.idle_for >= self.settings.idle_threshold;
         // Sample every tick: the CPU guard needs deltas between calls.
+        let was_blocked = self.blocked_by.is_some();
         self.blocked_by = self.guard.blocker();
         let allowed = !self.paused && self.blocked_by.is_none();
 
@@ -246,6 +252,15 @@ impl<I: IdleSource, S: Shutdowner, C: Clock, G: Guard> Machine<I, S, C, G> {
                         started: started.saturating_add(delta),
                     };
                     return Ok(Event::None);
+                }
+                // Held at the last second must not mean an instant shutdown on release.
+                if was_blocked && !self.settings.warning.is_zero() {
+                    let grace = self.settings.warning.min(RESUME_GRACE);
+                    let latest = now.saturating_sub(self.settings.warning - grace);
+                    self.state = State::Warning {
+                        started: started.max(latest),
+                    };
+                    return Ok(Event::WarningResumed);
                 }
                 if now.saturating_sub(started) >= self.settings.warning {
                     self.attempt(input.last_input_id)?;
@@ -459,14 +474,17 @@ mod tests {
         // restart would still be waiting for 60 uninterrupted seconds.
         f.block.set(false);
         f.now.set(secs(30));
-        assert_eq!(m.tick().unwrap(), Event::None);
+        assert_eq!(m.tick().unwrap(), Event::WarningResumed);
         f.block.set(true);
         f.now.set(secs(40));
         assert_eq!(m.tick().unwrap(), Event::None);
+        // One second was left; the release tops it up to the 30 s grace.
         f.block.set(false);
         f.now.set(secs(69));
+        assert_eq!(m.tick().unwrap(), Event::WarningResumed);
+        f.now.set(secs(98));
         assert_eq!(m.tick().unwrap(), Event::None);
-        f.now.set(secs(70));
+        f.now.set(secs(99));
         assert_eq!(m.tick().unwrap(), Event::ShutdownIssued);
         assert_eq!(f.shutdowns.get(), 1);
     }
@@ -501,15 +519,17 @@ mod tests {
                 assert!(matches!(m.state(), State::Warning { .. }));
                 assert_eq!(f.shutdowns.get(), 0);
             }
-            // 100 blocked seconds shifted `started` to 100: the countdown
-            // needs its full warning only from there, not from the unblock.
+            // The release itself never shuts down: the user gets the grace first.
             f.block.set(false);
+            let grace = warning.min(30);
             if warning > 0 {
-                f.sample_at(100 + warning - 1, 160 + warning - 1, 0);
+                f.sample_at(200, 260, 0);
+                assert_eq!(m.tick().unwrap(), Event::WarningResumed);
+                f.sample_at(200 + grace - 1, 260 + grace - 1, 0);
                 assert_eq!(m.tick().unwrap(), Event::None);
                 assert_eq!(f.shutdowns.get(), 0);
             }
-            f.sample_at(100 + warning, 160 + warning, 0);
+            f.sample_at(200 + warning.max(grace), 260 + warning, 0);
             assert_eq!(m.tick().unwrap(), Event::ShutdownIssued);
             assert_eq!(f.shutdowns.get(), 1);
         }

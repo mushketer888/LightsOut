@@ -95,4 +95,12 @@ pushed.save();
 assert.equal(pushed.sent[0].config.idle_minutes, 30);
 assert.equal(pushed.sent[0].config.language, "fr");
 assert.equal(pushed.sent[0].revision, 8);
+// The picker adds a running program once, keeping what was typed.
+const picked = page("auto");
+picked.element("processes").value = "Steam.exe";
+for (const name of ["steam.exe", "code.exe"]) {
+  picked.element("process_pick").value = name;
+  picked.element("process_pick").onchange();
+}
+assert.equal(picked.element("processes").value, "Steam.exe\ncode.exe");
 console.log("Settings actual-script regression checks passed.");

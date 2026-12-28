@@ -295,8 +295,8 @@ mod tests {
         );
         let ru = Translator::new("ru");
         assert_eq!(
-            ru.tr("toast.warning", &[("action", "сон"), ("secs", "60")]),
-            "Нет активности: сон через 60 с. Пошевели мышкой, чтобы отменить."
+            ru.tr("warning.countdown", &[("action", "Сон"), ("secs", "60")]),
+            "Сон через 60 с"
         );
     }
 

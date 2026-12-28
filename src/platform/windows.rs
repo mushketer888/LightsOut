@@ -1,6 +1,7 @@
 //! Thin Win32 wrapper. The only place with `unsafe`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::mem::size_of;
 use std::path::PathBuf;
 use std::thread;
@@ -32,12 +33,15 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::SetSuspendState;
-use windows::Win32::System::Shutdown::{ExitWindowsEx, EWX_POWEROFF, SHUTDOWN_REASON};
-use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::System::Shutdown::{
+    ExitWindowsEx, EWX_FORCEIFHUNG, EWX_POWEROFF, SHUTDOWN_REASON,
+};
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, GetSystemTimes, OpenProcessToken,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_GAMEPAD, XINPUT_STATE};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW, GetForegroundWindow,
     GetMessageW, GetWindowLongPtrW, GetWindowRect, MessageBoxW, PostQuitMessage, RegisterClassW,
@@ -165,7 +169,42 @@ fn session_end_pump(log_dir: PathBuf) {
 
 // ---------- idle ----------
 
-pub struct WinIdle;
+/// Keyboard and mouse, plus XInput gamepads, which Windows does not count as input.
+#[derive(Default)]
+pub struct WinIdle {
+    packets: Cell<[u32; 4]>,
+    pad_tick: Cell<Option<u32>>,
+    pad_events: Cell<u32>,
+}
+
+/// Something is pressed or a stick is out of its dead zone (drift does not count).
+fn gamepad_engaged(pad: &XINPUT_GAMEPAD) -> bool {
+    let out = |x: i16, y: i16, zone: u16| x.unsigned_abs() > zone || y.unsigned_abs() > zone;
+    pad.wButtons.0 != 0
+        || pad.bLeftTrigger > 30
+        || pad.bRightTrigger > 30
+        || out(pad.sThumbLX, pad.sThumbLY, 7849)
+        || out(pad.sThumbRX, pad.sThumbRY, 8689)
+}
+
+impl WinIdle {
+    /// ponytail: sampled once per poll, so a tap between polls is missed; a
+    /// dedicated faster poll thread would catch it if that ever matters.
+    fn gamepad_used(&self) -> bool {
+        let mut packets = self.packets.get();
+        let mut used = false;
+        for (index, last) in packets.iter_mut().enumerate() {
+            let mut state = XINPUT_STATE::default();
+            if unsafe { XInputGetState(index as u32, &mut state) } == 0 {
+                // A new packet as well: a jammed button must not count forever.
+                used |= state.dwPacketNumber != *last && gamepad_engaged(&state.Gamepad);
+                *last = state.dwPacketNumber;
+            }
+        }
+        self.packets.set(packets);
+        used
+    }
+}
 
 impl IdleSource for WinIdle {
     fn sample(&self) -> IdleSample {
@@ -181,11 +220,22 @@ impl IdleSource for WinIdle {
             };
         }
         let tick = unsafe { GetTickCount() };
+        if self.gamepad_used() {
+            self.pad_tick.set(Some(tick));
+            self.pad_events.set(self.pad_events.get().wrapping_add(1));
+        }
+        let mut idle = tick.wrapping_sub(info.dwTime);
+        if let Some(pad) = self.pad_tick.get() {
+            idle = idle.min(tick.wrapping_sub(pad));
+        }
         IdleSample {
-            idle_for: Duration::from_millis(u64::from(tick.wrapping_sub(info.dwTime))),
+            idle_for: Duration::from_millis(u64::from(idle)),
             // Equality handles rollover without mixing uptime and Instant clocks.
             // Inputs at exactly the same modulo-2^32 millisecond alias conservatively.
-            last_input_id: Some(info.dwTime),
+            last_input_id: Some(
+                info.dwTime
+                    .wrapping_add(self.pad_events.get().wrapping_mul(0x9E37_79B9)),
+            ),
         }
     }
 }
@@ -253,7 +303,9 @@ impl Shutdowner for WinShutdowner {
         enable_shutdown_privilege()?;
         match action {
             Action::Shutdown => {
-                unsafe { ExitWindowsEx(EWX_POWEROFF, SHUTDOWN_REASON(0)) }.context("ExitWindowsEx")
+                // A hung program must not block the shutdown; responsive ones are not forced.
+                unsafe { ExitWindowsEx(EWX_POWEROFF | EWX_FORCEIFHUNG, SHUTDOWN_REASON(0)) }
+                    .context("ExitWindowsEx")
             }
             // `Machine` never passes `Log` here; staying a no-op keeps this safe anyway.
             Action::Log => Ok(()),
@@ -316,9 +368,13 @@ fn find_blocking_process(running: &[String], wanted: &[String]) -> Option<String
         .cloned()
 }
 
-/// CPU load in percent between two calls.
+/// The CPU guard judges the average over this long, not a momentary spike.
+const CPU_WINDOW: Duration = Duration::from_secs(120);
+
+/// Average CPU load in percent over the last `CPU_WINDOW` of calls.
+#[derive(Default)]
 struct CpuSampler {
-    prev: Option<(u64, u64)>, // (idle, kernel+user)
+    history: VecDeque<(Instant, (u64, u64))>, // (idle, kernel+user)
 }
 
 impl CpuSampler {
@@ -331,8 +387,19 @@ impl CpuSampler {
         unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.ok()?;
         let idle = filetime_u64(idle);
         let total = filetime_u64(kernel) + filetime_u64(user); // kernel already includes idle
-        let usage = self.prev.and_then(|prev| cpu_load(prev, (idle, total)));
-        self.prev = Some((idle, total));
+        self.push(Instant::now(), (idle, total))
+    }
+
+    fn push(&mut self, now: Instant, cur: (u64, u64)) -> Option<f32> {
+        // Keep one sample at or beyond the window edge as the baseline.
+        while self.history.len() > 1 && now.duration_since(self.history[1].0) >= CPU_WINDOW {
+            self.history.pop_front();
+        }
+        let usage = self
+            .history
+            .front()
+            .and_then(|&(_, base)| cpu_load(base, cur));
+        self.history.push_back((now, cur));
         usage
     }
 }
@@ -477,7 +544,7 @@ impl WinGuards {
     pub fn new(cfg: GuardsConfig) -> Self {
         Self {
             cfg,
-            cpu: CpuSampler { prev: None },
+            cpu: CpuSampler::default(),
             cpu_busy: false,
             snapshot: None,
         }
@@ -552,6 +619,34 @@ impl Guard for WinGuards {
 }
 
 // ---------- UI helpers ----------
+
+/// Running program names for the Settings picker, sorted and unique.
+pub fn process_names() -> Vec<String> {
+    let mut names = running_processes().unwrap_or_else(|error| {
+        tracing::warn!(%error, "process list unavailable");
+        Vec::new()
+    });
+    names.retain(|n| n.ends_with(".exe"));
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// "Until morning" means the next 08:00 local time.
+const MORNING: u32 = 8 * 3600;
+
+fn until_morning(seconds_of_day: u32) -> Duration {
+    let day = 24 * 3600;
+    let left = (MORNING + day - seconds_of_day % day) % day;
+    Duration::from_secs(u64::from(if left == 0 { day } else { left }))
+}
+
+pub fn time_until_morning() -> Duration {
+    let now = unsafe { GetLocalTime() };
+    until_morning(
+        u32::from(now.wHour) * 3600 + u32::from(now.wMinute) * 60 + u32::from(now.wSecond),
+    )
+}
 
 pub fn message_box(title: &str, text: &str) {
     unsafe {
@@ -640,6 +735,36 @@ mod tests {
         assert_eq!(cpu_load((50, 100), (10, 90)), None);
         // Idle growing faster than total (clock skew) is clamped, not negative.
         assert_eq!(cpu_load((0, 0), (200, 100)), Some(0.0));
+    }
+
+    #[test]
+    fn cpu_sampler_averages_over_the_window() {
+        let mut cpu = CpuSampler::default();
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        assert_eq!(cpu.push(at(0), (0, 0)), None);
+        // 60 s idle, then 60 s fully busy: the average is half.
+        assert_eq!(cpu.push(at(60), (100, 100)), Some(0.0));
+        assert_eq!(cpu.push(at(120), (100, 200)), Some(50.0));
+        // The idle minute has left the window.
+        assert_eq!(cpu.push(at(180), (100, 300)), Some(100.0));
+    }
+
+    #[test]
+    fn morning_is_the_next_eight_oclock() {
+        assert_eq!(until_morning(23 * 3600), Duration::from_secs(9 * 3600));
+        assert_eq!(until_morning(7 * 3600), Duration::from_secs(3600));
+        assert_eq!(until_morning(8 * 3600), Duration::from_secs(24 * 3600));
+    }
+
+    #[test]
+    fn gamepad_drift_is_not_input() {
+        let mut pad = XINPUT_GAMEPAD::default();
+        assert!(!gamepad_engaged(&pad));
+        pad.sThumbLX = 4000;
+        assert!(!gamepad_engaged(&pad));
+        pad.sThumbLX = i16::MIN;
+        assert!(gamepad_engaged(&pad));
     }
 
     #[test]
@@ -824,7 +949,7 @@ mod tests {
     #[test]
     fn idle_source_reads_without_panicking() {
         // The value depends on the machine; only check it is sane (< 1 year).
-        assert!(WinIdle.sample().idle_for < Duration::from_secs(365 * 24 * 3600));
+        assert!(WinIdle::default().sample().idle_for < Duration::from_secs(365 * 24 * 3600));
     }
 
     #[test]

@@ -50,7 +50,7 @@ LightsOut adds the missing context. It watches your keyboard and mouse **and** w
 | | |
 |---|---|
 | 😴 **Idle shutdown** | Shut down, hibernate or sleep after N minutes without input (default 120). |
-| ⏳ **Friendly warning** | A toast counts down before anything happens. Touch the mouse or keyboard and it is cancelled. |
+| ⏳ **Friendly warning** | An always-on-top window in the bottom right corner, with the Windows notification sound, counts down before anything happens. Touch the mouse, keyboard or gamepad (XInput) and it is cancelled. |
 | 🛡️ **Smart guards** | Stays awake while audio is playing, the CPU is busy, a fullscreen app is in front, or a program from your list is running. |
 | 🧪 **Safe trial mode** | `log` action runs the whole scenario but never touches your PC. It only writes to the log. |
 | ⚙️ **Settings window** | A clean window for every option. No file editing needed. |
@@ -59,7 +59,7 @@ LightsOut adds the missing context. It watches your keyboard and mouse **and** w
 | 🌍 **Six languages** | English, русский, español, français, العربية, 中文. Follows your Windows language, switchable on the fly. Adding a language is one file. |
 | 🪶 **Tiny and quiet** | A single ~1.6 MB exe, no runtime to install, no admin rights, nothing running as a service. |
 | 📜 **Readable logs** | Every decision is logged, and logs older than 14 days clean themselves up. |
-| 🔒 **Private by design** | No telemetry or account. Opening About contacts GitHub to check public release/tag versions; no background update polling. |
+| 🔒 **Private by design** | No telemetry or account. The app contacts GitHub once at startup and when you open About, only to check public release/tag versions. |
 
 ## 📦 Install
 
@@ -79,7 +79,7 @@ Do not trust a shutdown tool blindly, including this one. Take two minutes:
 
 1. Right-click the tray icon → **Settings...**
 2. Set **Action** to *Only write to the log (trial)* and **Idle before warning** to `1` minute. Save.
-3. Step away for a minute. You will get the warning toast. Afterwards the log contains `LOG-ONLY: the machine would be shut down now`, and your PC keeps running. ✅
+3. Step away for a minute. You will get the warning window. Afterwards the log contains `LOG-ONLY: the machine would be shut down now`, and your PC keeps running. ✅
 4. Happy? Set the real action and a sensible idle time (the default is 120 minutes).
 
 ## 🖱️ Tray menu
@@ -87,7 +87,7 @@ Do not trust a shutdown tool blindly, including this one. Take two minutes:
 | Item | What it does |
 |---|---|
 | ⏯️ **Pause** | Stop acting until you un-check it. |
-| 😴 **Snooze** | Pause for 30 minutes, 1 hour, 2 hours or 8 hours, then carry on by itself. |
+| 😴 **Snooze** | Pause for 30 minutes, 1, 2 or 8 hours, or until 08:00, then carry on by itself. A snooze survives a restart. |
 | 🔌 **Shutdown now** | Run the chosen action immediately. |
 | ⚙️ **Settings...** | Open the settings window. |
 | 🩺 **Status...** | Read-only native panel: idle/limit, action/mode, countdown or snooze, CPU and all guard readings. Updates with the normal polling interval (every second during a warning). |
@@ -105,7 +105,7 @@ LightsOut does nothing while **any** enabled guard says "busy". If one turns bus
 |---|---|---|
 | 🎵 **Audio** | The default audio device is playing sound (music, video, calls). | off |
 | 🖥️ **Fullscreen** | A fullscreen window (game, player) is in front. | off |
-| 🔥 **CPU** | Total CPU load is above the given percent (builds, renders). | 20 % |
+| 🔥 **CPU** | Total CPU load, averaged over 2 minutes, is above the given percent (builds, renders). | 20 % |
 | 🧩 **Programs** | Any program from your list is running, e.g. `steam.exe`. | empty |
 
 Audio and Fullscreen are off by default as a conservative choice: a notification sound can read as "busy" and hold the shutdown for no reason. A maximized window never counts as fullscreen — only a borderless window covering the whole monitor does. Turn them on in Settings if that is not your case.
@@ -142,7 +142,7 @@ Open **Status...** for the full picture. Readings come from the same checks that
 
 **Does it run as a service?** No. It is a normal app in your session, so it can see your input. A service could not.
 
-**Does it send anything anywhere?** No telemetry. The only network access is opening About, which asks GitHub for the latest release/tag versions. 🤐
+**Does it send anything anywhere?** No telemetry. The only network access is the update check: once at startup and when you open About, it asks GitHub for the latest release/tag versions. 🤐
 
 **How do I remove it?** Uninstall from Windows Settings. Your config and logs stay behind, so delete `%APPDATA%\LightsOut` and `%LOCALAPPDATA%\LightsOut` if you want them gone.
 
@@ -193,7 +193,7 @@ LightsOut добавляет недостающий контекст. Он сл�
 | | |
 |---|---|
 | 😴 **Выключение по простою** | Выключение, гибернация или сон через N минут без ввода (по умолчанию 120). |
-| ⏳ **Предупреждение** | Перед действием идёт обратный отсчёт в тосте. Шевельнули мышью или нажали клавишу, и всё отменяется. |
+| ⏳ **Предупреждение** | Перед действием идёт обратный отсчёт в окне поверх всех в правом нижнем углу, со звуком уведомления Windows. Шевельнули мышью, нажали клавишу или кнопку геймпада (XInput), и всё отменяется. |
 | 🛡️ **Умные гарды** | Не выключает, пока играет звук, нагружен процессор, на переднем плане полноэкранное приложение или запущена программа из вашего списка. |
 | 🧪 **Безопасный пробный режим** | Действие `log` проходит весь сценарий, но ПК не трогает. Только пишет в лог. |
 | ⚙️ **Окно настроек** | Удобное окно для каждой опции. Править файл не нужно. |
@@ -202,7 +202,7 @@ LightsOut добавляет недостающий контекст. Он сл�
 | 🌍 **Шесть языков** | English, русский, español, français, العربية, 中文. Язык берётся из Windows, переключается на лету. Новый язык добавляется одним файлом. |
 | 🪶 **Лёгкий и тихий** | Один exe около 1,6 МБ, ставить рантайм не нужно, права администратора не нужны, служб нет. |
 | 📜 **Читаемые логи** | Каждое решение записывается, логи старше 14 дней чистятся сами. |
-| 🔒 **Приватность из коробки** | Нет телеметрии и аккаунта. Открытие «О программе» обращается к GitHub за публичными версиями релизов/тегов; фонового опроса обновлений нет. |
+| 🔒 **Приватность из коробки** | Нет телеметрии и аккаунта. Программа обращается к GitHub один раз при запуске и при открытии «О программе», только за публичными версиями релизов/тегов. |
 
 ## 📦 Установка
 
@@ -222,7 +222,7 @@ LightsOut добавляет недостающий контекст. Он сл�
 
 1. ПКМ по значку в трее → **Настройки...**
 2. В поле **Действие** выберите *Только писать в лог (пробный режим)*, а **Простой до предупреждения** поставьте `1` минуту. Сохраните.
-3. Отойдите на минуту. Придёт тост с предупреждением. После этого в логе появится `LOG-ONLY: the machine would be shut down now`, а ПК продолжит работать. ✅
+3. Отойдите на минуту. Появится окно с предупреждением. После этого в логе появится `LOG-ONLY: the machine would be shut down now`, а ПК продолжит работать. ✅
 4. Всё устраивает? Выберите настоящее действие и разумное время простоя (по умолчанию 120 минут).
 
 ## 🖱️ Меню в трее
@@ -230,7 +230,7 @@ LightsOut добавляет недостающий контекст. Он сл�
 | Пункт | Что делает |
 |---|---|
 | ⏯️ **Пауза** | Ничего не делать, пока не снимете галочку. |
-| 😴 **Отложить** | Пауза на 30 минут, 1 час, 2 часа или 8 часов, потом работа возобновится сама. |
+| 😴 **Отложить** | Пауза на 30 минут, 1, 2 или 8 часов или до 08:00, потом работа возобновится сама. Отсрочка переживает перезапуск. |
 | 🔌 **Выключить сейчас** | Сразу выполнить выбранное действие. |
 | ⚙️ **Настройки...** | Открыть окно настроек. |
 | 🩺 **Состояние...** | Нативная read-only панель: простой/порог, действие/режим, отсчёт или отсрочка, CPU и все гарды. Обновляется при штатном опросе (каждую секунду во время предупреждения). |
@@ -248,7 +248,7 @@ LightsOut ничего не делает, пока **любой** включён
 |---|---|---|
 | 🎵 **Звук** | Основное устройство воспроизводит звук (музыка, видео, звонки). | выкл |
 | 🖥️ **Полный экран** | На переднем плане полноэкранное окно (игра, плеер). | выкл |
-| 🔥 **CPU** | Общая загрузка процессора выше заданного процента (сборки, рендер). | 20 % |
+| 🔥 **CPU** | Средняя за 2 минуты загрузка процессора выше заданного процента (сборки, рендер). | 20 % |
 | 🧩 **Программы** | Запущена любая программа из вашего списка, например `steam.exe`. | пусто |
 
 «Звук» и «Полный экран» по умолчанию выключены — консервативный выбор: звук уведомления может выглядеть как «занято» и без причины держать выключение. Развёрнутое окно не считается полноэкранным — засчитывается только окно без рамок, покрывающее весь монитор. Включите их в Настройках, если вам это нужно.
@@ -285,7 +285,7 @@ LightsOut ничего не делает, пока **любой** включён
 
 **Это служба?** Нет. Это обычное приложение в вашей сессии, поэтому оно видит ваш ввод. Служба бы не увидела.
 
-**Он что-нибудь куда-нибудь отправляет?** Телеметрии нет. В сеть программа ходит только при открытии «О программе»: спрашивает у GitHub последние версии релизов и тегов. 🤐
+**Он что-нибудь куда-нибудь отправляет?** Телеметрии нет. В сеть программа ходит только для проверки обновлений: один раз при запуске и при открытии «О программе» спрашивает у GitHub последние версии релизов и тегов. 🤐
 
 **Как удалить?** Через «Параметры → Приложения». Конфиг и логи остаются, удалите `%APPDATA%\LightsOut` и `%LOCALAPPDATA%\LightsOut`, если они не нужны.
 

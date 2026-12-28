@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use notify::{EventKind, RecursiveMode, Watcher};
@@ -19,13 +19,14 @@ use wry::{WebContext, WebView, WebViewBuilder};
 
 use crate::about::AboutWindow;
 use crate::config::{Config, Paths};
-use crate::core::{Action, Event, Machine, Shutdowner, State};
+use crate::core::{Action, Block, Event, Machine, Shutdowner, State};
 use crate::diagnostics::{DiagnosticsWindow, Snapshot};
 use crate::i18n::{Translator, LANGUAGES};
 use crate::platform::windows::{
     self as win, DryRunShutdowner, SystemClock, WinGuards, WinIdle, WinShutdowner,
 };
 use crate::version;
+use crate::warning::WarningWindow;
 
 pub struct Options {
     pub dry_run: bool,
@@ -69,6 +70,16 @@ enum UserEvent {
     },
     /// Startup update check finished; `true` means a newer version exists.
     UpdateKnown(bool),
+    /// Countdown text for the warning window; `open` shows it if it is closed.
+    Warning {
+        text: String,
+        open: bool,
+        chime: bool,
+    },
+    /// The countdown is over; `cancelled` keeps the window up for a moment.
+    WarningEnded {
+        cancelled: bool,
+    },
     /// Raw JSON message from the settings page.
     Settings(String),
     /// The settings page finished loading; the hidden window may be shown.
@@ -132,6 +143,9 @@ impl SettingsWindow {
             serde_json::to_string(&tr.section("settings"))?,
             serde_json::to_string(&languages)?,
             tr.code(),
+        ) + &format!(
+            "window.__PROCS__ = {};",
+            serde_json::to_string(&win::process_names())?
         );
         let page_proxy = proxy.clone();
         let webview = WebViewBuilder::new_with_web_context(&mut context)
@@ -329,6 +343,49 @@ fn next_wait(poll: Duration, warning: bool, snooze_remaining: Option<Duration>) 
     snooze_remaining.map_or(poll, |remaining| poll.min(remaining))
 }
 
+/// Snooze survives a restart: the file holds its end as Unix seconds.
+fn save_snooze(path: &std::path::Path, remaining: Option<Duration>, now: SystemTime) {
+    let result = match remaining.and_then(|left| (now + left).duration_since(UNIX_EPOCH).ok()) {
+        Some(end) => std::fs::write(path, end.as_secs().to_string()),
+        None => match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    };
+    if let Err(error) = result {
+        tracing::warn!(%error, "snooze not saved");
+    }
+}
+
+fn load_snooze(path: &std::path::Path, now: SystemTime) -> Option<Duration> {
+    let end = std::fs::read_to_string(path).ok()?.trim().parse().ok()?;
+    let left = UNIX_EPOCH
+        .checked_add(Duration::from_secs(end))?
+        .duration_since(now)
+        .ok()?;
+    // The longest menu choice is under a day; anything more is a broken file.
+    (!left.is_zero() && left <= Duration::from_secs(24 * 3600)).then_some(left)
+}
+
+/// Text of the warning window while the countdown runs or is held.
+fn warning_text(tr: &Translator, action: Action, left: Duration, held: Option<&Block>) -> String {
+    let secs = left.as_secs().to_string();
+    let head = match held {
+        Some(block) => tr.tr("warning.held", &[("reason", &tr.describe_block(block))]),
+        None if action == Action::Log => tr.tr("warning.log", &[("secs", &secs)]),
+        None => {
+            let word = action_word(tr, action);
+            let mut chars = word.chars();
+            let word = chars
+                .next()
+                .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
+                .unwrap_or_default();
+            tr.tr("warning.countdown", &[("action", &word), ("secs", &secs)])
+        }
+    };
+    format!("{head}\r\n\r\n{}", tr.t("warning.hint"))
+}
+
 fn spawn_worker(
     mut cfg: Config,
     config_file: PathBuf,
@@ -350,14 +407,20 @@ fn spawn_worker(
         };
         let mut machine = Machine::new(
             cfg.settings(),
-            WinIdle,
+            WinIdle::default(),
             shutdowner,
             SystemClock::new(),
             WinGuards::new(cfg.guards.clone()),
         );
 
         let mut manual_pause = false;
-        let mut snooze_until: Option<Instant> = None;
+        let snooze_file = config_file.with_file_name("snooze-until");
+        let mut snooze_until: Option<Instant> =
+            load_snooze(&snooze_file, SystemTime::now()).map(|left| Instant::now() + left);
+        let mut saved_snooze = snooze_until;
+        let mut warning_shown = false;
+        let mut announce = false;
+        let mut chime = false;
         let mut last_status = String::new();
         let mut last_lang = "";
         let mut last_block = None;
@@ -375,6 +438,29 @@ fn spawn_worker(
                 tracing::info!("snooze expired");
             }
             machine.set_paused(manual_pause || snoozed);
+            if snooze_until != saved_snooze {
+                let left =
+                    snooze_until.map(|until| until.saturating_duration_since(Instant::now()));
+                save_snooze(&snooze_file, left, SystemTime::now());
+                saved_snooze = snooze_until;
+            }
+            let countdown = if manual_pause || snoozed {
+                None
+            } else {
+                machine.warning_remaining()
+            };
+            if let Some(left) = countdown {
+                publish(UserEvent::Warning {
+                    text: warning_text(&tr, cfg.action, left, machine.blocked_by()),
+                    open: std::mem::take(&mut announce),
+                    chime: std::mem::take(&mut chime),
+                });
+                warning_shown = true;
+            } else if std::mem::take(&mut warning_shown) {
+                publish(UserEvent::WarningEnded {
+                    cancelled: !matches!(machine.state(), State::Shutdown | State::Failed),
+                });
+            }
             // Publish first, so the tray is correct right after start and after every event.
             let text = status_text(&machine, &tr, manual_pause, snooze_until, dry_run);
             if text != last_status || tr.code() != last_lang {
@@ -505,28 +591,20 @@ fn spawn_worker(
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     match machine.tick() {
+                        Ok(Event::WarningResumed) => {
+                            tracing::info!("guard cleared during the warning; warning again");
+                            announce = true;
+                            // Chiming after our own chime tripped the audio guard would loop.
+                            chime = last_block != Some(Block::Audio);
+                        }
                         Ok(Event::WarningStarted) => {
+                            announce = true;
+                            chime = true;
                             let secs = cfg.warning_seconds;
                             tracing::warn!(secs, action = ?cfg.action, dry_run, "idle threshold reached; warning user");
-                            let key = if cfg.action == Action::Log {
-                                "toast.warning_log"
-                            } else {
-                                "toast.warning"
-                            };
-                            toast(
-                                "LightsOut",
-                                &tr.tr(
-                                    key,
-                                    &[
-                                        ("action", &action_word(&tr, cfg.action)),
-                                        ("secs", &secs.to_string()),
-                                    ],
-                                ),
-                            );
                         }
                         Ok(Event::WarningCancelled) => {
                             tracing::info!("warning cancelled");
-                            toast("LightsOut", &tr.t("toast.cancelled"));
                         }
                         Ok(Event::ShutdownIssued) => {
                             tracing::warn!(action = ?cfg.action, dry_run, "shutdown command issued")
@@ -542,7 +620,9 @@ fn spawn_worker(
                     }
 
                     let block = machine.blocked_by().cloned();
-                    if block != last_block {
+                    // The CPU percent changes constantly; log only start, kind change and end.
+                    let kind = |b: &Option<_>| b.as_ref().map(std::mem::discriminant);
+                    if kind(&block) != kind(&last_block) {
                         if let Some(reason) = &block {
                             tracing::info!(?reason, "shutdown held back by a guard");
                         } else if last_block.is_some() {
@@ -732,10 +812,17 @@ pub fn run(opts: Options) -> Result<()> {
     let snooze_1h = MenuItem::new(tr.t("menu.snooze_1h"), true, None);
     let snooze_2h = MenuItem::new(tr.t("menu.snooze_2h"), true, None);
     let snooze_8h = MenuItem::new(tr.t("menu.snooze_8h"), true, None);
+    let snooze_morning = MenuItem::new(tr.t("menu.snooze_morning"), true, None);
     let snooze = Submenu::with_items(
         tr.t("menu.snooze"),
         true,
-        &[&snooze_30m, &snooze_1h, &snooze_2h, &snooze_8h],
+        &[
+            &snooze_30m,
+            &snooze_1h,
+            &snooze_2h,
+            &snooze_8h,
+            &snooze_morning,
+        ],
     )?;
     let unsnooze = MenuItem::new(tr.t("menu.unsnooze"), false, None);
     let now = MenuItem::new(now_label(&tr, cfg_for_ui.action), true, None);
@@ -772,6 +859,7 @@ pub fn run(opts: Options) -> Result<()> {
 
     let mut worker = Some(worker);
     let mut settings_win: Option<SettingsWindow> = None;
+    let mut warning_win: Option<WarningWindow> = None;
     let mut about_win: Option<AboutWindow> = None;
     let mut diagnostics_win: Option<DiagnosticsWindow> = None;
     let mut last_cfg = cfg_for_ui;
@@ -786,6 +874,13 @@ pub fn run(opts: Options) -> Result<()> {
                 window_id,
                 ..
             } => {
+                if warning_win
+                    .as_ref()
+                    .is_some_and(|w| w.window.id() == window_id)
+                {
+                    tracing::info!("warning window closed");
+                    warning_win = None;
+                }
                 if settings_win
                     .as_ref()
                     .is_some_and(|w| w.window.id() == window_id)
@@ -818,6 +913,50 @@ pub fn run(opts: Options) -> Result<()> {
                     if let Err(error) = w.update(&title, &text) {
                         tracing::warn!(%error, "diagnostics update failed");
                     }
+                }
+            }
+            UserEvent::Warning { text, open, chime } => {
+                if open && warning_win.is_none() {
+                    let snooze_tx = tx.clone();
+                    let pause_item = pause.clone();
+                    // MenuItem handles are not Send, but this runs on the GUI thread.
+                    match WarningWindow::open(target, &tr, move || {
+                        tracing::info!("snooze pressed in the warning window");
+                        pause_item.set_checked(false);
+                        let hour = Duration::from_secs(60 * 60);
+                        if let Err(error) = snooze_tx.send(Control::Snooze(hour)) {
+                            tracing::warn!(%error, "snooze not sent");
+                        }
+                    }) {
+                        Ok(w) => {
+                            tracing::info!("warning window shown");
+                            warning_win = Some(w);
+                        }
+                        // The toast is only the fallback: it would cover the window.
+                        Err(error) => {
+                            tracing::warn!(%error, "warning window unavailable, showing a toast");
+                            toast("LightsOut", &text);
+                        }
+                    }
+                }
+                if let Some(w) = &mut warning_win {
+                    w.countdown(&tr, &text);
+                    if chime {
+                        w.chime();
+                        tracing::info!("warning sound played");
+                    }
+                }
+            }
+            UserEvent::WarningEnded { cancelled } => {
+                tracing::info!(
+                    cancelled,
+                    window_open = warning_win.is_some(),
+                    "countdown ended"
+                );
+                if !cancelled {
+                    warning_win = None;
+                } else if let Some(w) = &mut warning_win {
+                    w.cancelled(&tr);
                 }
             }
             UserEvent::UpdateKnown(known) => {
@@ -869,6 +1008,7 @@ pub fn run(opts: Options) -> Result<()> {
                 snooze_1h.set_text(tr.t("menu.snooze_1h"));
                 snooze_2h.set_text(tr.t("menu.snooze_2h"));
                 snooze_8h.set_text(tr.t("menu.snooze_8h"));
+                snooze_morning.set_text(tr.t("menu.snooze_morning"));
                 unsnooze.set_text(tr.t("menu.unsnooze"));
                 now.set_text(now_label(&tr, last_cfg.action));
                 settings.set_text(tr.t("menu.settings"));
@@ -928,6 +1068,9 @@ pub fn run(opts: Options) -> Result<()> {
                 } else if m.id == *snooze_8h.id() {
                     pause.set_checked(false);
                     let _ = tx.send(Control::Snooze(Duration::from_secs(8 * 60 * 60)));
+                } else if m.id == *snooze_morning.id() {
+                    pause.set_checked(false);
+                    let _ = tx.send(Control::Snooze(win::time_until_morning()));
                 } else if m.id == *unsnooze.id() {
                     let _ = tx.send(Control::Unsnooze);
                 } else if m.id == *now.id() {
@@ -1040,7 +1183,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::core::{Block, Clock, Guard, IdleSample, IdleSource, Settings};
+    use crate::core::{Clock, Guard, IdleSample, IdleSource, Settings};
     use crate::i18n::Translator;
 
     #[derive(Clone, Default)]
@@ -1500,9 +1643,14 @@ mod tests {
         "action.hibernate",
         "action.sleep",
         "action.log",
-        "toast.warning",
-        "toast.warning_log",
-        "toast.cancelled",
+        "warning.title",
+        "warning.countdown",
+        "warning.log",
+        "warning.held",
+        "warning.hint",
+        "warning.cancelled",
+        "warning.snooze",
+        "warning.cancel",
         "toast.failed",
         "about.title",
         "about.config",
@@ -1610,5 +1758,17 @@ mod tests {
         // A normal mode never claims to be log-only.
         let (_f, normal) = machine();
         assert!(!status_text(&normal, &tr, false, None, false).contains("log-only"));
+    }
+
+    #[test]
+    fn snooze_survives_a_restart_until_it_ends() {
+        let path = std::env::temp_dir().join(format!("lightsout-snooze-{}", std::process::id()));
+        let now = SystemTime::now();
+        save_snooze(&path, Some(Duration::from_secs(3600)), now);
+        let left = load_snooze(&path, now + Duration::from_secs(600)).unwrap();
+        assert!((2999..=3000).contains(&left.as_secs()));
+        assert_eq!(load_snooze(&path, now + Duration::from_secs(3601)), None);
+        save_snooze(&path, None, now);
+        assert!(!path.exists());
     }
 }
